@@ -152,10 +152,11 @@ a.lnk{color:var(--brand);font-weight:900;text-decoration:none}
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbwRT7tVfDlkOHAHWm5GJ-60mwZPJ1lRFWvduL1zn4U0lJT4lPMKn6VfU5-S0lKX-o1l/exec';
 var KEY = 'ca_parent_token';
-var S = { token: '', data: null, view: 'today', kid: 'all', showOver: {} };
+var S = { token: '', data: null, view: 'today', kid: 'all', showOver: {}, rev: { key: '', data: null, loading: false, err: '' } };
 var VIEWS = [
   { id: 'today', i: '📋', l: 'Today', t: 'Today' },
   { id: 'assign', i: '➕', l: 'Assign', t: 'Assign Work' },
+{ id: 'review', i: '📓', l: 'Review', t: 'Review' },
   { id: 'grade', i: '✏️', l: 'Grade', t: 'Grade' },
   { id: 'help', i: '🆘', l: 'Help', t: 'Help Requests' },
   { id: 'well', i: '💪', l: 'Wellness', t: 'Wellness' },
@@ -179,11 +180,19 @@ function call(fn, args) {
     });
 }
 
-function act(fn, args, msg) {
-  busy(true);
-  return call(fn, [S.token].concat(args || [])).then(function (data) {
-    S.data = data; busy(false); closeSheet(); render(); if (msg) toast(msg);
-  }).catch(function (e) { busy(false); toast(e.message); });
+function act(fn, args, msg, local) {
+var snap = S.data ? JSON.stringify(S.data) : null;
+if (local) { local(); closeSheet(); render(); if (msg) toast(msg); } else busy(true);
+return call(fn, [S.token].concat(args || [])).then(function (r) {
+if (r && r.kids) S.data = r;
+if (!local) { busy(false); closeSheet(); render(); if (msg) toast(msg); }
+if (fn === 'PP_assign') load(true);
+}).catch(function (e) {
+busy(false);
+if (snap) S.data = JSON.parse(snap);
+render();
+toast('Did not save: ' + e.message);
+});
 }
 
 function doLogin() {
@@ -226,7 +235,7 @@ function render() {
   $('nav').innerHTML = VIEWS.map(function (x) {
     return '<button class="' + (x.id === S.view ? 'on' : '') + '" data-view="' + x.id + '"><span class="i">' + x.i + '</span>' + x.l + (counts[x.id] ? '<span class="badge">' + counts[x.id] + '</span>' : '') + '</button>';
   }).join('');
-  $('main').innerHTML = ({ today: vToday, assign: vAssign, grade: vGrade, help: vHelp, well: vWell, prog: vProg })[S.view]();
+  $('main').innerHTML = ({ today: vToday, assign: vAssign, review: vReview, grade: vGrade, help: vHelp, well: vWell, prog: vProg })[S.view]();
   if (S.view === 'assign') initAssign();
   window.scrollTo(0, 0);
 }
@@ -325,13 +334,13 @@ function saveAssign() {
   if (!f.title) return toast('Type what the assignment is.');
   if (!f.date) return toast('Pick a date.');
   var names = f.students.map(function (n) { return n.split(' ')[0]; }).join(' & ');
-  act('PP_assign', [f], 'Assigned to ' + names + ' ✅');
+  act('PP_assign', [f], 'Assigned to ' + names + ' ✅', function () {});
 }
 
 function letterOf(p) { return p >= 90 ? 'A' : p >= 80 ? 'B' : p >= 70 ? 'C' : p >= 60 ? 'D' : 'F'; }
 
 function vGrade() {
-  return '<div class="card"><h3>📓 Digital Workbook</h3><div class="sub">Easy Peasy answers from Faith and Josiah. Read them, give a score, mark done or send back for a redo.</div><a href="https://mrscrutcher7.github.io/crutcher-homeschool/review.html" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;background:#2457a7;color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;border-radius:12px">Open workbook review</a></div>' + vGradeQueue();
+  return '<div class="card"><h3>📓 Daily Review</h3><div class="sub">See everything Faith and Josiah did each day: every subject, start and finish times, what they wrote, breaks and total school time. Approve, score or send a lesson back.</div><button class="btn sm" data-view="review" style="margin-top:10px">Open Daily Review</button></div>' + vGradeQueue();
 }
 
 function vGradeQueue() {
@@ -360,7 +369,7 @@ function saveGrade(i) {
   var x = forKid(S.data.queue)[i];
   var e = $('gE').value;
   if (e === '') return toast('Type the points earned.');
-  act('PP_grade', [{ row: x.row, id: x.id, earned: Number(e), possible: Number($('gP').value) || 100, feedback: $('gF').value.trim() }], 'Graded ✅');
+  act('PP_grade', [{ row: x.row, id: x.id, earned: Number(e), possible: Number($('gP').value) || 100, feedback: $('gF').value.trim() }], 'Graded ✅', function () { S.data.queue = S.data.queue.filter(function (q) { return q.id !== x.id; }); });
 }
 
 function vHelp() {
@@ -415,6 +424,115 @@ function vProg() {
   }).join('');
 }
 
+function fmtMin(m) { m = Math.round(m || 0); var h = Math.floor(m / 60), r = m % 60; return (h ? h + 'h ' : '') + r + 'm'; }
+
+function findRev(id) {
+var d = S.rev.data; if (!d) return null;
+for (var i = 0; i < d.kids.length; i++) { for (var j = 0; j < d.kids[i].items.length; j++) { if (d.kids[i].items[j].id === id) return { kid: d.kids[i], it: d.kids[i].items[j] }; } }
+return null;
+}
+
+function localWork(id, d) {
+S.data.kids.forEach(function (k) {
+var inToday = k.today.filter(function (x) { return x.id === id; })[0];
+var inOver = k.overdue.filter(function (x) { return x.id === id; })[0];
+var it = inToday || inOver; if (!it) return;
+if (d === 'done') {
+it.done = true; it.status = '🟢 Done';
+if (inOver) { k.overdue = k.overdue.filter(function (x) { return x.id !== id; }); k.overdueCount = Math.max(0, k.overdueCount - 1); k.doneThisWeek++; }
+} else if (d === 'reopen') { it.done = false; it.status = '🔴 Not Started'; }
+else if (d === 'remove') {
+k.today = k.today.filter(function (x) { return x.id !== id; });
+if (inOver) { k.overdue = k.overdue.filter(function (x) { return x.id !== id; }); k.overdueCount = Math.max(0, k.overdueCount - 1); }
+}
+});
+}
+
+function loadReview(key) {
+S.rev.key = key || ''; S.rev.data = null; S.rev.err = ''; S.rev.loading = true;
+render();
+call('PP_review', [S.token, S.rev.key]).then(function (d) { S.rev.data = d; S.rev.key = d.dateKey; S.rev.loading = false; render(); })
+.catch(function (e) { S.rev.loading = false; S.rev.err = e.message; render(); });
+}
+
+function revPill(it) {
+if (it.review === 'Done') return '<span class="pill ok">' + (/Graded/.test(it.grading) ? 'Approved · graded' : 'Approved') + '</span>';
+if (it.review === 'Redo') return '<span class="pill bad">Sent back</span>';
+if (it.state === 'submitted') return '<span class="pill warn">Needs your review</span>';
+if (it.state === 'started') return '<span class="pill warn">In progress</span>';
+return '<span class="pill">Not started</span>';
+}
+
+function vReview() {
+var d = S.rev.data;
+if (S.rev.err && !d) return '<div class="card"><div class="empty"><div class="e">😕</div>' + esc(S.rev.err) + '<br><button class="btn sm" data-rk="" style="margin-top:12px">Try again</button></div></div>';
+if (!d) return '<div class="card"><div class="empty"><div class="spin" style="margin:0 auto 12px"></div>Loading the day…</div></div>';
+var h = '<div class="card" style="display:flex;align-items:center;gap:8px"><button class="btn ghost sm" data-rk="' + esc(d.prevKey) + '">‹</button><div style="flex:1;text-align:center;font-weight:900">' + esc(d.dateDisplay) + (d.isToday ? '<div class="ksub">Today</div>' : '') + '</div><button class="btn ghost sm" data-rk="' + esc(d.nextKey) + '">›</button></div>';
+if (!d.isToday) h += '<button class="more" data-rk="" style="margin-bottom:12px">Jump to today</button>';
+var list = S.kid === 'all' ? d.kids : d.kids.filter(function (k) { return k.first === S.kid; });
+list.forEach(function (k) {
+var pct = Math.min(100, k.workedMinutes / d.goalMinutes * 100);
+var fin = k.items.filter(function (x) { return x.state === 'submitted'; }).length;
+h += '<div class="card"><div class="kidhead"><div class="av ' + k.first + '">' + EMO[k.first] + '</div><div><div class="kname">' + esc(k.first) + '</div><div class="ksub">' + fin + ' of ' + k.items.length + ' lessons turned in</div></div><div class="ring"><div class="big" style="font-size:26px">' + fmtMin(k.workedMinutes) + '</div><div class="ksub">of 4h school time</div></div></div>';
+h += '<div class="hbar"><div class="track"><div class="fill" style="width:' + pct + '%;background:' + (pct >= 100 ? 'linear-gradient(90deg,#4ade80,#16a34a)' : 'linear-gradient(90deg,#a78bfa,#6d28d9)') + '"></div></div></div>';
+h += '<div class="ksub">' + (pct >= 100 ? '🎉 4 hour goal met' : fmtMin(Math.max(0, d.goalMinutes - k.workedMinutes)) + ' to go') + (k.breaks.length ? ' · ☕ ' + k.breaks.length + ' break' + (k.breaks.length > 1 ? 's' : '') + ' (' + fmtMin(k.breakMinutes) + ')' : '') + '</div>';
+if (k.breaks.length) h += '<div class="ksub" style="margin-top:4px">' + k.breaks.map(function (b) { return esc(b.type || 'Break') + ' ' + esc(b.start) + (b.end ? '–' + esc(b.end) : '') + (b.minutes ? ' (' + b.minutes + 'm)' : ''); }).join(' · ') + '</div>';
+if (!k.items.length) h += '<div class="empty" style="padding:14px">Nothing assigned this day</div>';
+k.items.forEach(function (it) {
+h += '<div style="border-top:1px solid var(--line);padding:14px 0 4px;margin-top:12px">';
+h += '<div style="display:flex;gap:8px;align-items:flex-start"><div class="it"><div class="c">' + esc(it.course) + '</div><div class="t" style="display:block">' + esc(it.title) + '</div></div>' + revPill(it) + '</div>';
+var tl = [];
+if (it.started) tl.push('▶ ' + esc(it.started));
+if (it.finished) tl.push('■ ' + esc(it.finished));
+if (it.worked !== null) tl.push(it.worked + ' min worked');
+h += '<div class="ksub" style="margin-top:6px">' + (tl.length ? tl.join(' · ') : 'No timer yet') + '</div>';
+if (it.flags.length) h += '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">' + it.flags.map(function (f) { return '<span class="pill warn">⚠️ ' + esc(f) + '</span>'; }).join('') + '</div>';
+if (it.answer) h += '<div class="qa"><b>What they wrote</b>' + esc(it.answer) + '</div>';
+if (it.comment) h += '<div class="qa"><b>Your note</b>' + esc(it.comment) + '</div>';
+h += '<div style="display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap">';
+if (it.answer) h += '<button class="btn sm' + (it.review === 'Done' ? ' ghost' : ' ok') + '" data-rv="' + esc(it.id) + '">' + (it.review ? 'Change review' : '✏️ Review') + '</button>';
+if (it.link && /^https?:/i.test(it.link)) h += '<a class="lnk" style="align-self:center" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open lesson ↗</a>';
+h += '</div></div>';
+});
+var ex = [];
+if (k.steps) ex.push('🚶 ' + Math.round(k.steps).toLocaleString() + ' steps');
+k.reading.forEach(function (r) { ex.push('📖 ' + r.book + (r.minutes ? ' · ' + r.minutes + ' min' : '') + (r.recap ? ' — ' + r.recap : '')); });
+if (ex.length) h += '<div class="exit"><b>Also that day</b>' + ex.map(function (x) { return esc(x); }).join('<br>') + '</div>';
+if (k.exit) h += '<div class="exit"><b>Exit ticket</b>' + (k.exit.learned ? '📘 ' + esc(k.exit.learned) + '<br>' : '') + (k.exit.hard ? '🤔 ' + esc(k.exit.hard) + '<br>' : '') + (k.exit.rating ? '⭐ ' + esc(k.exit.rating) + ' / 5' : '') + '</div>';
+h += '</div>';
+});
+return h;
+}
+
+function openReview(id) {
+var f = findRev(id); if (!f) return;
+var it = f.it;
+var h = '<h3>' + esc(it.course) + '</h3><div class="sub">' + esc(f.kid.first) + ' · ' + esc(S.rev.data.dateDisplay) + '</div><div style="font-weight:800">' + esc(it.title) + '</div>';
+h += '<div class="ksub" style="margin-top:6px">' + (it.started ? '▶ ' + esc(it.started) : 'No start time') + (it.finished ? ' · ■ ' + esc(it.finished) : '') + (it.worked !== null ? ' · ' + it.worked + ' min' : '') + '</div>';
+h += '<div class="qa"><b>What they wrote</b>' + esc(it.answer) + '</div>';
+h += '<label class="lb">Score (optional)</label><div class="score"><input class="field" id="rvS" type="number" inputmode="decimal" placeholder="—"><span>/ 100</span></div>';
+h += '<label class="lb">Note for ' + esc(f.kid.first) + '</label><textarea class="field" id="rvC" placeholder="Great job! / Please fix #4">' + esc(it.comment) + '</textarea>';
+h += '<button class="btn ok" data-rvsave="Done" data-id="' + esc(it.id) + '">✅ Approve</button>';
+h += '<button class="btn ghost" data-rvsave="Redo" data-id="' + esc(it.id) + '" style="color:var(--bad)">↩️ Send back for a redo</button>';
+h += '<button class="btn ghost" data-close="1">Cancel</button>';
+openSheet(h);
+}
+
+function saveReviewItem(status, id) {
+var f = findRev(id); if (!f) return;
+var sc = $('rvS') ? $('rvS').value : '';
+var cm = $('rvC') ? $('rvC').value.trim() : '';
+if (status === 'Redo' && !cm) return toast('Tell them what to fix first.');
+if (status === 'Done' && sc !== '' && (isNaN(Number(sc)) || Number(sc) < 0 || Number(sc) > 100)) return toast('Score must be 0 to 100.');
+f.it.review = status; f.it.comment = cm;
+if (status === 'Done' && sc !== '') f.it.grading = 'Graded';
+var y = window.scrollY;
+closeSheet(); render(); window.scrollTo(0, y);
+toast(status === 'Done' ? 'Approved ✅' : 'Sent back for a redo ↩️');
+call('PP_reviewSave', [S.token, id, status, cm, status === 'Done' ? sc : '', S.rev.key]).then(function () { load(true); })
+.catch(function (e) { toast('Did not save: ' + e.message); loadReview(S.rev.key); });
+}
+
 function openSheet(h) { $('sheetBody').innerHTML = h; $('sheet').classList.remove('hidden'); }
 function closeSheet() { $('sheet').classList.add('hidden'); $('sheetBody').innerHTML = ''; }
 
@@ -422,7 +540,10 @@ document.addEventListener('click', function (e) {
   var t = e.target.closest('button,[data-item],[data-g]');
   if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   var a = function (n) { return t.getAttribute(n); };
-  if (a('data-view')) { S.view = a('data-view'); render(); return; }
+  if (a('data-rk') !== null) { window.scrollTo(0, 0); loadReview(a('data-rk')); return; }
+if (a('data-rv')) { openReview(a('data-rv')); return; }
+if (a('data-rvsave')) { saveReviewItem(a('data-rvsave'), a('data-id')); return; }
+if (a('data-view')) { S.view = a('data-view'); render(); window.scrollTo(0, 0); return; }
   if (a('data-kid')) { S.kid = a('data-kid'); render(); return; }
   if (a('data-over')) { S.showOver[a('data-over')] = !S.showOver[a('data-over')]; render(); return; }
   if (a('data-item')) { openItem(a('data-item'), a('data-kidname')); return; }
@@ -431,12 +552,12 @@ document.addEventListener('click', function (e) {
   if (a('data-do')) {
     var d = a('data-do');
     if (d === 'remove' && !confirm('Remove this assignment? It will be hidden from the kids.')) return;
-    act('PP_setWork', [a('data-id'), d], d === 'done' ? 'Marked done ✅' : d === 'reopen' ? 'Marked not done' : 'Removed');
+    act('PP_setWork', [a('data-id'), d], d === 'done' ? 'Marked done ✅' : d === 'reopen' ? 'Marked not done' : 'Removed', function () { localWork(a('data-id'), d); });
     return;
   }
   if (a('data-q')) { $('gE').value = a('data-q'); $('gE').dispatchEvent(new Event('input')); [].forEach.call(document.querySelectorAll('#gQ button'), function (b) { b.classList.toggle('on', b === t); }); return; }
   if (t.id === 'gSave') { saveGrade(Number(a('data-i'))); return; }
-  if (a('data-help')) { var id = a('data-help'); var n = $('hn_' + id); act('PP_help', [id, n ? n.value : ''], 'Marked handled ✅'); return; }
+  if (a('data-help')) { var id = a('data-help'); var n = $('hn_' + id); act('PP_help', [id, n ? n.value : ''], 'Marked handled ✅', function () { S.data.help = S.data.help.filter(function (h) { return h.id !== id; }); }); return; }
   if (a('data-who')) { t.classList.toggle('on'); fillCourses(); return; }
   if (a('data-type')) { [].forEach.call(document.querySelectorAll('#aType button'), function (b) { b.classList.toggle('on', b === t); }); return; }
   if (a('data-day')) { $('aDate').value = a('data-day'); [].forEach.call(document.querySelectorAll('#aDays button'), function (b) { b.classList.toggle('on', b === t); }); return; }
