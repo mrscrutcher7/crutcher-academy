@@ -232,7 +232,7 @@ function vToday(d){
   var tot=d.today_work.length,dn=d.today_work.filter(function(x){return x.done}).length;
   var cheer=!tot?'':dn===tot?'All done today — amazing work! 🌟':dn===0?'You\'ve got this. Start with the first one! 💪':'Keep going — '+(tot-dn)+' left! 🔥';
   var h=statRow(d);
-h+='<div class="card"><h3>📓 Digital Workbook</h3><div style="margin:-6px 0 12px;color:#64748b;font-size:14px">Easy Peasy lessons: do the lesson, then type what you learned here so Mom can see your work.</div><a class="go" href="https://mrscrutcher7.github.io/crutcher-homeschool/?student='+encodeURIComponent(String(S.student||'').split(' ')[0])+'" target="_blank" rel="noopener">Open my workbook</a></div>';
+h+='<div class="card"><h3>📓 My School Day</h3><div style="margin:-6px 0 12px;color:#64748b;font-size:14px">One subject at a time, with your timer and breaks built in. Finish each one and tell what you did before moving on.</div><a class="go" href="https://mrscrutcher7.github.io/crutcher-homeschool/today.html?student='+encodeURIComponent(String(S.student||'').split(' ')[0])+'" target="_blank" rel="noopener">Start my school day</a></div>';
   h+='<div class="card"><h3>📅 Today\'s Assignments</h3>'+(cheer?'<div class="cheer" style="margin:-6px 0 12px">'+cheer+'</div>':'')+
     (tot?d.today_work.map(function(x){return taskHtml(x,false)}).join(''):'<div class="empty"><span class="em">🎈</span>No assignments posted for today.</div>')+'</div>';
   if(d.late_work.length)h+='<div class="card"><h3>⏰ Still to finish</h3>'+d.late_work.map(function(x){return taskHtml(x,true)}).join('')+'</div>';
