@@ -331,6 +331,10 @@ function saveAssign() {
 function letterOf(p) { return p >= 90 ? 'A' : p >= 80 ? 'B' : p >= 70 ? 'C' : p >= 60 ? 'D' : 'F'; }
 
 function vGrade() {
+  return '<div class="card"><h3>📓 Digital Workbook</h3><div class="sub">Easy Peasy answers from Faith and Josiah. Read them, give a score, mark done or send back for a redo.</div><a href="https://mrscrutcher7.github.io/crutcher-homeschool/review.html" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;background:#2457a7;color:#fff;text-decoration:none;font-weight:800;padding:10px 16px;border-radius:12px">Open workbook review</a></div>' + vGradeQueue();
+}
+
+function vGradeQueue() {
   var q = forKid(S.data.queue);
   if (!q.length) return '<div class="card"><div class="empty"><div class="e">🎉</div>Nothing waiting to be graded</div></div>';
   return '<div class="sec">' + q.length + ' waiting · tap one to grade</div>' + q.map(function (x, i) {
