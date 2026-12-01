@@ -152,7 +152,7 @@ a.lnk{color:var(--brand);font-weight:900;text-decoration:none}
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbwRT7tVfDlkOHAHWm5GJ-60mwZPJ1lRFWvduL1zn4U0lJT4lPMKn6VfU5-S0lKX-o1l/exec';
 var KEY = 'ca_parent_token';
-var S = { token: '', data: null, view: 'today', kid: 'all', showOver: {}, rev: { key: '', data: null, loading: false, err: '' } };
+var S = { token: '', data: null, day: {}, view: 'today', kid: 'all', showOver: {}, rev: { key: '', data: null, loading: false, err: '' } };
 var VIEWS = [
   { id: 'today', i: '📋', l: 'Today', t: 'Today' },
   { id: 'assign', i: '➕', l: 'Assign', t: 'Assign Work' },
@@ -201,7 +201,7 @@ function doLogin() {
   $('lerr').textContent = '';
   busy(true);
   call('PP_login', [pw]).then(function (r) {
-    busy(false); S.token = r.token; S.data = r.data; store(KEY, r.token); $('pw').value = ''; showApp();
+    busy(false); S.token = r.token; S.data = r.data; store(KEY, r.token); $('pw').value = ''; showApp(); loadDay();
   }).catch(function (e) { busy(false); $('lerr').textContent = e.message; });
 }
 
@@ -211,8 +211,21 @@ function signOut(quiet) {
   if (!quiet) toast('Signed out');
 }
 
+function loadDay() {
+  return call('PP_review', [S.token, '']).then(function (r) {
+    var m = {};
+    (r && r.kids || []).forEach(function (k) { k.items.forEach(function (it) { m[it.id] = it; }); });
+    S.day = m;
+    if (!S.rev.key || S.rev.key === r.dateKey) { S.rev.data = r; S.rev.key = r.dateKey; }
+    if (S.data) render();
+  }).catch(function () {});
+}
+function dayOf(it) { return S.day[it.id] || null; }
+function isDone(it) { var d = dayOf(it); return it.done || /Done/.test(it.status) || !!(d && d.state === 'submitted'); }
+
 function load(quiet) {
   if (!quiet) busy(true);
+  loadDay();
   return call('PP_data', [S.token]).then(function (d) { S.data = d; busy(false); render(); })
     .catch(function (e) { busy(false); if (S.token) toast(e.message); });
 }
@@ -242,20 +255,23 @@ function render() {
 
 function statusDot(s) { return /Done/.test(s) ? 'done' : /Working/.test(s) ? 'work' : /Help/.test(s) ? 'help' : ''; }
 function statusPill(it) {
+  var d = dayOf(it);
   if (/Graded/.test(it.grading)) return '<span class="pill ok">Graded</span>';
   if (/Done/.test(it.status)) return '<span class="pill ok">Done</span>';
+  if (d && d.state === 'submitted') return '<span class="pill ok">Turned in' + (d.finished ? ' · ' + esc(d.finished) : '') + '</span>';
+  if (d && d.state === 'started') return '<span class="pill warn">Working' + (d.started ? ' · since ' + esc(d.started) : '') + '</span>';
   if (/Working/.test(it.status)) return '<span class="pill warn">Working</span>';
   if (/Help/.test(it.status)) return '<span class="pill bad">Needs help</span>';
   return '<span class="pill">Not started</span>';
 }
 function itemRow(it, kid, showDate) {
-  return '<div class="item" data-item="' + esc(it.id) + '" data-kidname="' + esc(kid) + '"><span class="dot ' + statusDot(it.status) + '"></span><div class="it"><div class="c">' + esc(it.course) + (showDate ? ' · ' + esc(it.date) : '') + '</div><div class="t">' + esc(it.title) + '</div></div>' + statusPill(it) + '</div>';
+  return '<div class="item" data-item="' + esc(it.id) + '" data-kidname="' + esc(kid) + '"><span class="dot ' + (dayOf(it) && dayOf(it).state === 'submitted' ? 'done' : dayOf(it) && dayOf(it).state === 'started' ? 'work' : statusDot(it.status)) + '"></span><div class="it"><div class="c">' + esc(it.course) + (showDate ? ' · ' + esc(it.date) : '') + '</div><div class="t">' + esc(it.title) + '</div></div>' + statusPill(it) + '</div>';
 }
 
 function vToday() {
   var h = '';
   kids().forEach(function (k) {
-    var done = k.today.filter(function (x) { return x.done; }).length;
+    var done = k.today.filter(isDone).length;
     h += '<div class="card"><div class="kidhead"><div class="av ' + k.first + '">' + EMO[k.first] + '</div><div><div class="kname">' + esc(k.first) + '</div><div class="ksub">' + (k.today.length ? 'Today\'s work' : 'Nothing assigned today') + '</div></div><div class="ring"><div class="big">' + done + '<span style="font-size:20px;color:var(--soft)">/' + k.today.length + '</span></div><div class="ksub">done</div></div></div>';
     h += k.today.length ? k.today.map(function (it) { return itemRow(it, k.first); }).join('') : '<div class="empty"><div class="e">🌤️</div>No work today</div>';
     h += '</div>';
@@ -543,7 +559,7 @@ document.addEventListener('click', function (e) {
   if (a('data-rk') !== null) { window.scrollTo(0, 0); loadReview(a('data-rk')); return; }
 if (a('data-rv')) { openReview(a('data-rv')); return; }
 if (a('data-rvsave')) { saveReviewItem(a('data-rvsave'), a('data-id')); return; }
-if (a('data-view')) { S.view = a('data-view'); render(); window.scrollTo(0, 0); return; }
+if (a('data-view')) { S.view = a('data-view'); if (S.view === 'review' && !S.rev.data && !S.rev.loading) { loadReview(S.rev.key); return; } render(); window.scrollTo(0, 0); return; }
   if (a('data-kid')) { S.kid = a('data-kid'); render(); return; }
   if (a('data-over')) { S.showOver[a('data-over')] = !S.showOver[a('data-over')]; render(); return; }
   if (a('data-item')) { openItem(a('data-item'), a('data-kidname')); return; }
@@ -571,13 +587,14 @@ document.addEventListener('change', function (e) {
   if (e.target.id === 'aDate') [].forEach.call(document.querySelectorAll('#aDays button'), function (b) { b.classList.toggle('on', b.getAttribute('data-day') === e.target.value); });
 });
 $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+setInterval(function () { if (!document.hidden && S.token && S.data && S.view === 'today') load(true); }, 120000);
 document.addEventListener('visibilitychange', function () { if (!document.hidden && S.token && S.data) load(true); });
 
 (function boot() {
   S.token = store(KEY);
   if (!S.token) return;
   busy(true);
-  call('PP_data', [S.token]).then(function (d) { busy(false); S.data = d; showApp(); }).catch(function () { busy(false); });
+  loadDay(); call('PP_data', [S.token]).then(function (d) { busy(false); S.data = d; showApp(); }).catch(function () { busy(false); });
 })();
 </script>
 </body>
