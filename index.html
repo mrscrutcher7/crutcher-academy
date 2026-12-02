@@ -160,7 +160,7 @@ textarea{min-height:90px;resize:vertical}
 
 <script>
 var S={student:null,pin:null,data:null,tab:'today',rating:0,energy:0,mood:0};
-var TABS=[['today','📅 Today'],['exit','🎟️ Exit Ticket'],['move','💪 Move'],['read','📖 Reading'],['help','🆘 Help'],['grades','⭐ Grades'],['cal','🗓️ Calendar'],['classes','📚 My Classes']];
+var TABS=[['today','📅 Today'],['move','💪 Move'],['read','📖 Reading'],['help','🆘 Help'],['grades','⭐ Grades'],['cal','🗓️ Calendar'],['classes','📚 My Classes']];
 var EMO={'Faith Crutcher':'👩‍🎓','Josiah Crutcher':'👨‍🎓'};
 
 function $(id){return document.getElementById(id)}
@@ -199,7 +199,7 @@ function go(t){S.tab=t;load(S.data);window.scrollTo(0,0)}
 
 function render(){
   var d=S.data,v=$('view');
-  var f={today:vToday,exit:vExit,move:vMove,read:vRead,help:vHelp,grades:vGrades,cal:vCal,classes:vClasses}[S.tab];
+  var f={today:vToday,move:vMove,read:vRead,help:vHelp,grades:vGrades,cal:vCal,classes:vClasses}[S.tab];
   v.innerHTML=f(d);
 }
 
@@ -238,7 +238,7 @@ h+='<div class="card"><h3>📓 My School Day</h3><div style="margin:-6px 0 12px;
   if(d.late_work.length)h+='<div class="card"><h3>⏰ Still to finish</h3>'+d.late_work.map(function(x){return taskHtml(x,true)}).join('')+'</div>';
   h+='<div class="grid2">';
   h+='<div class="card"><h3>✅ Before you finish</h3>'+
-    chkLine(d.exitDone,'Exit ticket','exit')+chkLine(d.stepsToday>0,'Log my steps','move')+chkLine(d.checkInDone,'Weekly check-in','move')+'</div>';
+    chkLine(d.stepsToday>0,'Log my steps','move')+chkLine(d.checkInDone,'Weekly check-in','move')+'</div>';
   h+=d.trivia?'<div class="trivia"><span class="pill p">🧠 Trivia • '+esc(d.trivia.category)+'</span><div class="q">'+esc(d.trivia.q)+'</div><div id="ans" class="hidden a">'+esc(d.trivia.a)+'</div><button class="btn sm" id="ansb" onclick="$(\'ans\').classList.remove(\'hidden\');this.remove()">Show answer</button></div>':'<div></div>';
   h+='</div>';
   if(d.next_work.length)h+='<div class="card"><h3>🔭 Coming up this week</h3><div class="list">'+d.next_work.slice(0,10).map(function(x){return '<div class="it"><div class="l"><b>'+esc(x.lesson)+'</b><span>'+esc(x.course)+'</span></div><span class="pill">'+esc(x.date)+'</span></div>'}).join('')+'</div></div>';
@@ -252,20 +252,6 @@ function faces(name,cur,set){
 }
 function setFace(name,n,el){S[name]=n;el.parentNode.querySelectorAll('.face').forEach(function(b){b.classList.remove('on')});el.classList.add('on')}
 var F5=[['😣','Rough'],['😕','Meh'],['🙂','OK'],['😀','Good'],['🤩','Awesome']];
-
-function vExit(d){
-  if(d.exitDone)return '<div class="card"><h3>🎟️ Exit Ticket</h3><div class="donebox">You already turned in today\'s exit ticket. Great job! 🎉<br>See you tomorrow.</div></div>';
-  return '<div class="card"><h3>🎟️ Today\'s Exit Ticket</h3>'+
-    '<label>💡 One thing I learned today</label><textarea id="x_l" placeholder="Today I learned..."></textarea>'+
-    '<label>🤔 Something hard or confusing</label><textarea id="x_h" placeholder="I got stuck on... (or type nothing was hard)"></textarea>'+
-    '<label>How did today go?</label>'+faces('rating',S.rating,F5)+
-    '<button class="btn big" onclick="sendExit()">Turn in my exit ticket ✅</button></div>';
-}
-function sendExit(){
-  var f={learned:$('x_l').value,hard:$('x_h').value,rating:S.rating};
-  if(!f.rating){toast('Tap a face to show how today went');return}
-  call('KP_exitTicket',[S.student,S.pin,f],function(d){S.rating=0;load(d);toast('Exit ticket turned in! 🎉')});
-}
 
 function vMove(d){
   var max=Math.max(d.stepGoal,Math.max.apply(null,d.stepDays.map(function(x){return x.steps}).concat([1])));
