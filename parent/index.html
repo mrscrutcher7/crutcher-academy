@@ -370,7 +370,6 @@ function vGradeQueue() {
 function openGrade(i) {
   var x = forKid(S.data.queue)[i]; if (!x) return;
   var h = '<h3>' + esc(x.course) + '</h3><div class="sub">' + esc(x.student) + ' · ' + esc(x.date) + '</div><div style="font-weight:800">' + esc(x.assignment) + '</div>';
-  if (x.exit) h += '<div class="exit"><b>Exit ticket</b>' + (x.exit.learned ? '📘 ' + esc(x.exit.learned) + '<br>' : '') + (x.exit.hard ? '🤔 ' + esc(x.exit.hard) + '<br>' : '') + (x.exit.rating ? '⭐ ' + esc(x.exit.rating) + ' / 5' : '') + '</div>';
   h += '<label class="lb">Score</label><div class="score"><input class="field" id="gE" type="number" inputmode="decimal" placeholder="—"><span>/</span><input class="field" id="gP" type="number" inputmode="decimal" value="100" style="width:90px;font-size:18px"><div class="letter" id="gL">–</div></div>';
   h += '<div class="quick" id="gQ">' + [100, 95, 90, 85, 80, 75, 70, 60].map(function (n) { return '<button data-q="' + n + '">' + n + '</button>'; }).join('') + '</div>';
   h += '<label class="lb">Feedback (optional)</label><textarea class="field" id="gF" placeholder="Great job! / Redo #4"></textarea>';
@@ -514,7 +513,6 @@ var ex = [];
 if (k.steps) ex.push('🚶 ' + Math.round(k.steps).toLocaleString() + ' steps');
 k.reading.forEach(function (r) { ex.push('📖 ' + r.book + (r.minutes ? ' · ' + r.minutes + ' min' : '') + (r.recap ? ' — ' + r.recap : '')); });
 if (ex.length) h += '<div class="exit"><b>Also that day</b>' + ex.map(function (x) { return esc(x); }).join('<br>') + '</div>';
-if (k.exit) h += '<div class="exit"><b>Exit ticket</b>' + (k.exit.learned ? '📘 ' + esc(k.exit.learned) + '<br>' : '') + (k.exit.hard ? '🤔 ' + esc(k.exit.hard) + '<br>' : '') + (k.exit.rating ? '⭐ ' + esc(k.exit.rating) + ' / 5' : '') + '</div>';
 h += '</div>';
 });
 return h;
