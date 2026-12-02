@@ -221,6 +221,12 @@ function loadDay() {
     if (S.data) render();
   }).catch(function () {});
 }
+function subjMin(d) {
+  if (!d) return null;
+  if (d.worked !== null && d.worked !== undefined && d.worked !== '') return Number(d.worked);
+  if (d.state === 'started' && d.startMs) return Math.max(0, (Date.now() - Number(d.startMs)) / 60000);
+  return null;
+}
 function timeBox(first, asCard) {
   var r = S.dayData; if (!r) return '';
   var k = (r.kids || []).filter(function (x) { return x.first === first; })[0]; if (!k) return '';
@@ -231,7 +237,11 @@ function timeBox(first, asCard) {
   var pct = Math.min(100, mins / goal * 100);
   var brk = k.breaks && k.breaks.length ? ' · ☕ ' + k.breaks.length + ' break' + (k.breaks.length > 1 ? 's' : '') : '';
   var h = '<div class="hbar"' + (asCard ? '' : ' style="margin:4px 0 12px"') + '><div class="top"><span>⏱ School time today</span><span>' + fmtMin(mins) + ' of ' + fmtMin(goal) + '</span></div><div class="track"><div class="fill" style="width:' + pct + '%;background:' + (pct >= 100 ? 'linear-gradient(90deg,#4ade80,#16a34a)' : 'linear-gradient(90deg,#a78bfa,#6d28d9)') + '"></div></div><div class="ksub" style="margin-top:6px">' + (pct >= 100 ? '🎉 4 hour goal met' : fmtMin(Math.max(0, goal - mins)) + ' to go') + (live ? ' · working now' : '') + brk + '</div></div>';
-  return asCard ? '<div class="card"><div class="sec" style="margin-top:0">Today</div>' + h + '</div>' : h;
+  if (asCard) {
+    var rows = k.items.map(function (it) { var m = subjMin(it); return '<div class="hbar"><div class="top"><span>' + esc(it.course) + '</span><span>' + (m === null ? (it.state === 'notStarted' ? 'Not started' : '–') : fmtMin(m) + (it.state === 'started' ? ' so far' : '')) + '</span></div><div class="track"><div class="fill" style="width:' + Math.min(100, (m || 0) / 60 * 100) + '%;background:' + (it.state === 'started' ? '#f59e0b' : 'linear-gradient(90deg,#60a5fa,#2563eb)') + '"></div></div></div>'; }).join('');
+    return '<div class="card"><div class="sec" style="margin-top:0">Today</div>' + h + '<div class="sec">Time by subject</div>' + rows + '</div>';
+  }
+  return h;
 }
 function dayOf(it) { return S.day[it.id] || null; }
 function isDone(it) { var d = dayOf(it); return it.done || /Done/.test(it.status) || !!(d && d.state === 'submitted'); }
@@ -271,8 +281,8 @@ function statusPill(it) {
   var d = dayOf(it);
   if (/Graded/.test(it.grading)) return '<span class="pill ok">Graded</span>';
   if (/Done/.test(it.status)) return '<span class="pill ok">Done</span>';
-  if (d && d.state === 'submitted') return '<span class="pill ok">Turned in' + (d.finished ? ' · ' + esc(d.finished) : '') + '</span>';
-  if (d && d.state === 'started') return '<span class="pill warn">Working' + (d.started ? ' · since ' + esc(d.started) : '') + '</span>';
+  if (d && d.state === 'submitted') return '<span class="pill ok">Turned in' + (d.finished ? ' · ' + esc(d.finished) : '') + (subjMin(d) !== null ? ' · ' + fmtMin(subjMin(d)) : '') + '</span>';
+  if (d && d.state === 'started') return '<span class="pill warn">Working' + (d.started ? ' · since ' + esc(d.started) : '') + (subjMin(d) !== null ? ' · ' + fmtMin(subjMin(d)) + ' so far' : '') + '</span>';
   if (/Working/.test(it.status)) return '<span class="pill warn">Working</span>';
   if (/Help/.test(it.status)) return '<span class="pill bad">Needs help</span>';
   return '<span class="pill">Not started</span>';
