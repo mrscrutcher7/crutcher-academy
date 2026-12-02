@@ -176,6 +176,8 @@ function boot(){
     var last=store('kp_student');
     if(last){var b=document.querySelector('.kid[data-n="'+last+'"]');if(b)pick(b)}
   });
+  var ls=store('kp_student'),lp=ls&&store('kp_pin_'+ls),lc=ls&&store('kp_cache_'+ls);
+  if(ls&&lp&&lc){try{var cd=JSON.parse(lc);S.student=ls;S.pin=lp;load(cd);$('login').classList.add('hidden');$('app').classList.remove('hidden');quietRefresh()}catch(e){}}
   $('pin').addEventListener('keydown',function(e){if(e.key==='Enter')doLogin()});
 }
 function pick(b){document.querySelectorAll('.kid').forEach(function(x){x.classList.remove('on')});b.classList.add('on');S.student=b.getAttribute('data-n');$('pin').focus()}
@@ -183,12 +185,14 @@ function doLogin(){
   $('lerr').textContent='';
   if(!S.student){$('lerr').textContent='Tap your name first.';return}
   var p=$('pin').value.trim();if(!p){$('lerr').textContent='Type your PIN.';return}
-  call('KP_login',[S.student,p],function(d){S.pin=p;store('kp_student',S.student);load(d);$('login').classList.add('hidden');$('app').classList.remove('hidden')});
+  call('KP_login',[S.student,p],function(d){S.pin=p;store('kp_student',S.student);store('kp_pin_'+S.student,p);load(d);$('login').classList.add('hidden');$('app').classList.remove('hidden')});
 }
-function logout(){S.pin=null;S.data=null;$('pin').value='';$('app').classList.add('hidden');$('login').classList.remove('hidden')}
+function quietRefresh(){google.script.run.withSuccessHandler(function(d){if(S.pin)load(d)}).withFailureHandler(function(e){var m=String(e&&e.message||'');if(/PIN|sign/i.test(m)){store('kp_pin_'+S.student,null);logout()}}).KP_refresh(S.student,S.pin)}
+function logout(){if(S.student){store('kp_pin_'+S.student,null);store('kp_cache_'+S.student,null)}S.pin=null;S.data=null;$('pin').value='';$('app').classList.add('hidden');$('login').classList.remove('hidden')}
 function refresh(){call('KP_refresh',[S.student,S.pin],function(d){load(d);toast('Up to date ✨')})}
 function load(d){
   S.data=d;
+  if(S.student&&S.pin)store('kp_cache_'+S.student,JSON.stringify(d));
   var h=new Date().getHours();
   $('hello').textContent=(h<12?'Good morning, ':h<17?'Good afternoon, ':'Good evening, ')+d.first+'! '+(EMO[d.student]||'');
   $('dateline').textContent=d.todayNice+' • Grade '+d.grade+(d.year?' • '+d.year:'');
@@ -344,6 +348,7 @@ function markDone(id,undo){
 }
 
 boot();
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&S.pin&&S.data)quietRefresh()});
 </script>
 <a id="momBtn" href="parent/" style="display:none;position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;background:rgba(255,255,255,.95);color:#4c1d95;font:900 16px Nunito,system-ui,sans-serif;padding:13px 22px;border-radius:999px;text-decoration:none;box-shadow:0 8px 22px rgba(40,10,90,.3)">👩‍🏫 Mom</a>
 <script>
