@@ -373,7 +373,7 @@ function openGrade(i) {
   h += '<label class="lb">Score</label><div class="score"><input class="field" id="gE" type="number" inputmode="decimal" placeholder="—"><span>/</span><input class="field" id="gP" type="number" inputmode="decimal" value="100" style="width:90px;font-size:18px"><div class="letter" id="gL">–</div></div>';
   h += '<div class="quick" id="gQ">' + [100, 95, 90, 85, 80, 75, 70, 60].map(function (n) { return '<button data-q="' + n + '">' + n + '</button>'; }).join('') + '</div>';
   h += '<label class="lb">Feedback (optional)</label><textarea class="field" id="gF" placeholder="Great job! / Redo #4"></textarea>';
-  h += '<button class="btn ok" id="gSave" data-i="' + i + '">Save grade</button><button class="btn ghost" data-close="1">Cancel</button>';
+  h += '<button class="btn ok" id="gSave" data-i="' + i + '">Save grade</button><button class="btn ghost" style="color:var(--bad)" data-sbq="' + i + '">↩️ Send back to redo</button><button class="btn ghost" data-close="1">Cancel</button>';
   openSheet(h);
   var upd = function () { var e = Number($('gE').value), p = Number($('gP').value) || 100; $('gL').textContent = $('gE').value === '' ? '–' : letterOf(e / p * 100); };
   $('gE').addEventListener('input', upd); $('gP').addEventListener('input', upd);
@@ -493,6 +493,8 @@ h += '<div class="hbar"><div class="track"><div class="fill" style="width:' + pc
 h += '<div class="ksub">' + (pct >= 100 ? '🎉 4 hour goal met' : fmtMin(Math.max(0, d.goalMinutes - k.workedMinutes)) + ' to go') + (k.breaks.length ? ' · ☕ ' + k.breaks.length + ' break' + (k.breaks.length > 1 ? 's' : '') + ' (' + fmtMin(k.breakMinutes) + ')' : '') + '</div>';
 if (k.breaks.length) h += '<div class="ksub" style="margin-top:4px">' + k.breaks.map(function (b) { return esc(b.type || 'Break') + ' ' + esc(b.start) + (b.end ? '–' + esc(b.end) : '') + (b.minutes ? ' (' + b.minutes + 'm)' : ''); }).join(' · ') + '</div>';
 if (!k.items.length) h += '<div class="empty" style="padding:14px">Nothing assigned this day</div>';
+var blank = k.items.filter(function (x) { return !x.answer && x.review !== 'Redo'; });
+if (blank.length > 1) h += '<button class="btn ghost" style="color:var(--bad);margin-top:10px" data-sball="' + esc(k.first) + '">↩️ Send back all ' + blank.length + ' with nothing written</button>';
 k.items.forEach(function (it) {
 h += '<div style="border-top:1px solid var(--line);padding:14px 0 4px;margin-top:12px">';
 h += '<div style="display:flex;gap:8px;align-items:flex-start"><div class="it"><div class="c">' + esc(it.course) + '</div><div class="t" style="display:block">' + esc(it.title) + '</div></div>' + revPill(it) + '</div>';
@@ -506,6 +508,7 @@ if (it.answer) h += '<div class="qa"><b>What they wrote</b>' + esc(it.answer) + 
 if (it.comment) h += '<div class="qa"><b>Your note</b>' + esc(it.comment) + '</div>';
 h += '<div style="display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap">';
 if (it.answer) h += '<button class="btn sm' + (it.review === 'Done' ? ' ghost' : ' ok') + '" data-rv="' + esc(it.id) + '">' + (it.review ? 'Change review' : '✏️ Review') + '</button>';
+if (!it.answer && it.review !== 'Redo') h += '<button class="btn sm ghost" style="color:var(--bad)" data-sb="' + esc(it.id) + '" data-kidname="' + esc(k.first) + '">↩️ Send back</button>';
 if (it.link && /^https?:/i.test(it.link)) h += '<a class="lnk" style="align-self:center" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open lesson ↗</a>';
 h += '</div></div>';
 });
@@ -547,6 +550,53 @@ call('PP_reviewSave', [S.token, id, status, cm, status === 'Done' ? sc : '', S.r
 .catch(function (e) { toast('Did not save: ' + e.message); loadReview(S.rev.key); });
 }
 
+function nextSchoolDay() {
+var d = new Date(); if (d.getHours() >= 15) d.setDate(d.getDate() + 1);
+while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function openSendBack(list, label) {
+S.sb = list;
+var h = '<h3>↩️ Send back</h3><div class="sub">' + esc(label) + '</div>';
+h += '<label class="lb">Note for them</label><textarea class="field" id="sbC">You didn\'t write anything for this one. Please do it again and tell me what you did.</textarea>';
+h += '<label class="lb">Put it on their School Day for</label><input class="field" type="date" id="sbD" value="' + nextSchoolDay() + '">';
+h += '<div class="ksub" style="margin-top:8px">It shows up as a redo on that day, with your note.</div>';
+h += '<button class="btn ok" data-sbgo="1">Send back</button><button class="btn ghost" data-close="1">Cancel</button>';
+openSheet(h);
+}
+function doSendBack() {
+var list = S.sb || []; var cm = $('sbC').value.trim(); var day = $('sbD').value;
+if (!cm) return toast('Write a note first.');
+if (!day) return toast('Pick a day.');
+closeSheet(); busy(true);
+var byKey = {}; list.forEach(function (x) { (byKey[x.key] = byKey[x.key] || []).push(x); });
+var keys = Object.keys(byKey); var done = 0, failed = 0;
+var kidName = {}; S.data.kids.forEach(function (k) { kidName[k.first] = k.name; });
+function step(i) {
+if (i >= keys.length) { busy(false); toast('Sent back ' + done + (failed ? ' · ' + failed + ' did not save' : '') + ' ↩️'); if (S.view === 'review') loadReview(S.rev.key); load(true); return; }
+var key = keys[i];
+call('PP_review', [S.token, key]).then(function (r) {
+var jobs = [];
+byKey[key].forEach(function (x) {
+var kid = r.kids.filter(function (k) { return k.first === x.kid; })[0]; if (!kid) { failed++; return; }
+var it = kid.items.filter(function (y) { return y.id === x.id; })[0]; if (!it) { failed++; return; }
+jobs.push({ kid: x.kid, it: it });
+});
+var seq = Promise.resolve();
+jobs.forEach(function (j) {
+seq = seq.then(function () {
+return call('PP_reviewSave', [S.token, j.it.id, 'Redo', cm, '', key]).then(function () {
+if (key === day) return;
+return call('PP_assign', [S.token, { students: [kidName[j.kid]], course: j.it.course, title: j.it.title + ' — REDO: ' + (cm.length > 90 ? cm.slice(0, 90) + '…' : cm), date: day, type: j.it.type || 'Online', link: j.it.link || '', notes: cm }]);
+}).then(function () { done++; }).catch(function () { failed++; });
+});
+});
+return seq;
+}).catch(function () { failed += byKey[key].length; }).then(function () { step(i + 1); });
+}
+step(0);
+}
+
 function openSheet(h) { $('sheetBody').innerHTML = h; $('sheet').classList.remove('hidden'); }
 function closeSheet() { $('sheet').classList.add('hidden'); $('sheetBody').innerHTML = ''; }
 
@@ -556,6 +606,10 @@ document.addEventListener('click', function (e) {
   var a = function (n) { return t.getAttribute(n); };
   if (a('data-rk') !== null) { window.scrollTo(0, 0); loadReview(a('data-rk')); return; }
 if (a('data-rv')) { openReview(a('data-rv')); return; }
+if (a('data-sbgo')) { doSendBack(); return; }
+if (a('data-sb')) { var f0 = findRev(a('data-sb')); if (f0) openSendBack([{ id: f0.it.id, key: S.rev.key, kid: f0.kid.first }], f0.kid.first + ' · ' + f0.it.course + ' · ' + S.rev.data.dateDisplay); return; }
+if (a('data-sball')) { var kn = a('data-sball'); var kd = S.rev.data.kids.filter(function (k) { return k.first === kn; })[0]; if (kd) { var bl = kd.items.filter(function (x) { return !x.answer && x.review !== 'Redo'; }); openSendBack(bl.map(function (x) { return { id: x.id, key: S.rev.key, kid: kn }; }), kn + ' · ' + bl.length + ' assignments · ' + S.rev.data.dateDisplay); } return; }
+if (a('data-sbq') !== null) { var q = forKid(S.data.queue)[Number(a('data-sbq'))]; if (q) openSendBack([{ id: q.id, key: q.key, kid: q.student }], q.student + ' · ' + q.course + ' · ' + q.date); return; }
 if (a('data-rvsave')) { saveReviewItem(a('data-rvsave'), a('data-id')); return; }
 if (a('data-view')) { S.view = a('data-view'); if (S.view === 'review' && !S.rev.data && !S.rev.loading) { loadReview(S.rev.key); return; } render(); window.scrollTo(0, 0); return; }
   if (a('data-kid')) { S.kid = a('data-kid'); render(); return; }
